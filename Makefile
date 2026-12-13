@@ -1,4 +1,4 @@
-.PHONY: build test app clean
+.PHONY: build test app sandbox-probe clean
 
 build:
 	swift build
@@ -8,6 +8,9 @@ test:
 
 app:
 	./scripts/bundle.sh
+
+sandbox-probe:
+	./scripts/bundle.sh --sandboxed
 
 clean:
 	swift package clean

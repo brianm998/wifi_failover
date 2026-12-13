@@ -24,11 +24,28 @@ actor CoreWLANController: WiFiController {
     }
 
     func scanNetworkNames() throws -> [String] {
+        try scanNetworks().compactMap(\.ssid).filter { !$0.isEmpty }
+    }
+
+    func scanNetworkCount() throws -> Int {
+        try scanNetworks().count
+    }
+
+    private func scanNetworks() throws -> Set<CWNetwork> {
         try Task.checkCancellation()
         guard let interface = CWWiFiClient.shared().interface() else {
             throw JoinError.noInterface
         }
-        return try interface.scanForNetworks(withSSID: nil).compactMap(\.ssid).filter { !$0.isEmpty }
+        return try interface.scanForNetworks(withSSID: nil)
+    }
+
+    func passwordLookupStatuses(for ssid: String) -> (user: OSStatus, system: OSStatus) {
+        let ssidData = Data(ssid.utf8)
+        func lookupStatus(in domain: CWKeychainDomain) -> OSStatus {
+            var password: NSString?
+            return CWKeychainFindWiFiPassword(domain, ssidData, &password)
+        }
+        return (lookupStatus(in: .user), lookupStatus(in: .system))
     }
 
     func join(ssid: String) async throws {
