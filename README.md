@@ -28,9 +28,23 @@ bar icon always shows which network is in use and how it is doing.
 ```sh
 make build   # swift build
 make test    # swift test
+make app     # creates build/Wi-Fi Failover.app
 ```
 
 ## Status
 
-Early development. Run `swift run WiFiFailoverApp` to open the Wi-Fi menu bar
-item with the app name and Quit. Network monitoring and switching are planned.
+Open `build/Wi-Fi Failover.app` to use the menu bar item and grant Location
+Services. Automatic failover is planned.
+
+### Check a real Wi-Fi switch by hand
+
+1. On a Mac with Wi-Fi, join the target hotspot in the macOS Wi-Fi menu to
+   save its password. Reconnect to your main network and keep the hotspot
+   available.
+2. Build with `make app`, quit any running copy, and launch the bundle with
+   `open "build/Wi-Fi Failover.app" --args --join-ssid "Your Hotspot Name"`.
+3. Deny the first-launch Location Services request and verify that the app menu
+   directs you to Location Services in System Settings. Enable access there.
+4. Select **Join Your Hotspot Name** in the app menu. If Keychain asks for
+   access to the saved Wi-Fi item, allow it. Verify that the app reports
+   success and the macOS Wi-Fi menu shows the hotspot as the current network.
