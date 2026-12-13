@@ -20,6 +20,7 @@ next = "test"
 [step.test]
 type = "test"
 category = "testing"
+suites = ["unit"]
 max_rounds = 3
 on_red = "develop"
 next = "land"
@@ -29,3 +30,9 @@ type = "landing"
 category = "landing"
 max_rounds = 3
 on_red = "develop"
+
+[suite.unit]
+build = "swift build"
+command = "swift test"
+parser = "swift-testing"
+level = "unit"

@@ -6,11 +6,16 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "WiFiFailoverCore", targets: ["WiFiFailoverCore"]),
+        .library(name: "WiFiFailoverUI", targets: ["WiFiFailoverUI"]),
+        .executable(name: "WiFiFailoverApp", targets: ["WiFiFailoverApp"]),
     ],
     targets: [
         // Pure logic: health checks, switching policy, settings. No UI, no CoreWLAN
         // calls directly — those sit behind protocols so tests can fake them.
         .target(name: "WiFiFailoverCore"),
+        .target(name: "WiFiFailoverUI", dependencies: ["WiFiFailoverCore"]),
+        .executableTarget(name: "WiFiFailoverApp", dependencies: ["WiFiFailoverCore", "WiFiFailoverUI"]),
         .testTarget(name: "WiFiFailoverCoreTests", dependencies: ["WiFiFailoverCore"]),
+        .testTarget(name: "WiFiFailoverUITests", dependencies: ["WiFiFailoverUI"]),
     ]
 )

@@ -30,4 +30,5 @@ make test    # swift test
 
 ## Status
 
-Early development. See the project's tasks for what comes next.
+Early development. Run `swift run WiFiFailoverApp` to open the Wi-Fi menu bar
+item with the app name and Quit. Network monitoring and switching are planned.
