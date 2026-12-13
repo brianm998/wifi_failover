@@ -1,4 +1,4 @@
-.PHONY: build test app sandbox-probe clean
+.PHONY: build test app sandbox-probe project clean
 
 build:
 	swift build
@@ -11,6 +11,9 @@ app:
 
 sandbox-probe:
 	./scripts/bundle.sh --sandboxed
+
+project:
+	xcodegen generate
 
 clean:
 	swift package clean
