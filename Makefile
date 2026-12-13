@@ -1,4 +1,4 @@
-.PHONY: build test app clean
+.PHONY: build test app project clean
 
 build:
 	swift build
@@ -8,6 +8,9 @@ test:
 
 app:
 	./scripts/bundle.sh
+
+project:
+	xcodegen generate
 
 clean:
 	swift package clean
