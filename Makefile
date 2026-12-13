@@ -1,4 +1,4 @@
-.PHONY: build test app screenshots clean
+.PHONY: build test app project screenshots clean
 
 build:
 	swift build
@@ -8,6 +8,9 @@ test:
 
 app:
 	./scripts/bundle.sh
+
+project:
+	xcodegen generate
 
 screenshots:
 	swift run ScreenshotTool
