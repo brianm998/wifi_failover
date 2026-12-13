@@ -34,7 +34,9 @@ make app     # creates build/Wi-Fi Failover.app
 ## Status
 
 Open `build/Wi-Fi Failover.app` to use the menu bar item and grant Location
-Services. Automatic failover is planned.
+Services. Enter the main and hotspot network names in the app's Settings to
+start monitoring. While on the hotspot, recovery checks briefly rejoin the
+main network to test its internet connection.
 
 ### Check a real Wi-Fi switch by hand
 
