@@ -1,0 +1,10 @@
+Wi-Fi Failover is a macOS menu bar app that switches your Mac to your phone’s personal hotspot when your main internet connection goes down.
+
+Choose your main Wi-Fi network and a fallback hotspot in Settings. Wi-Fi Failover checks whether your main network can reach the internet, even when the Wi-Fi signal looks fine. If several checks fail, it joins the hotspot. When the main connection has stayed healthy long enough, it can switch back automatically. While on the hotspot, the app briefly rejoins the main network to check for recovery.
+
+• See the current network and main connection health in the menu bar.
+• Set how often to check, how many failures trigger a switch, and how long to wait before returning.
+• Switch networks manually or pause automatic switching from the menu.
+• Enable switch notifications or set the app to launch at login.
+
+Requires macOS 15 or later and Location Services permission to read Wi-Fi names. Join your hotspot once using the macOS Wi-Fi menu so its password is available in Keychain.

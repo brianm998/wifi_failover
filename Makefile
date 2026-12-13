@@ -1,4 +1,4 @@
-.PHONY: build test app sandbox-probe project clean
+.PHONY: build test app sandbox-probe project screenshots clean
 
 build:
 	swift build
@@ -14,6 +14,9 @@ sandbox-probe:
 
 project:
 	xcodegen generate
+
+screenshots:
+	swift run ScreenshotTool
 
 clean:
 	swift package clean

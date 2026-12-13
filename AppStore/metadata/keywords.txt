@@ -1,0 +1,1 @@
+wifi,internet,hotspot,network,backup,connection,outage,router,menu bar,personal hotspot
