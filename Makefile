@@ -1,4 +1,4 @@
-.PHONY: build test app clean
+.PHONY: build test app screenshots clean
 
 build:
 	swift build
@@ -8,6 +8,9 @@ test:
 
 app:
 	./scripts/bundle.sh
+
+screenshots:
+	swift run ScreenshotTool
 
 clean:
 	swift package clean
