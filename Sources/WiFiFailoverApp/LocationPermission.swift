@@ -10,7 +10,7 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
 
     var menuMessage: String? {
         switch status {
-        case .authorized:
+        case .authorizedAlways:
             nil
         case .notDetermined:
             "Allow Location Services so Wi-Fi Failover can read Wi-Fi names."
