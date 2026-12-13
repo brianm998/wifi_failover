@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import OSLog
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -14,29 +15,33 @@ struct WiFiFailoverApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            if let message = appDelegate.locationPermission.menuMessage {
-                Text(message)
-            } else if let joinSSID = appDelegate.joinSSID, !joinSSID.isEmpty {
-                Button("Join \(joinSSID)") {
-                    isJoining = true
-                    joinMessage = "Joining \(joinSSID)…"
-                    Task {
-                        defer { isJoining = false }
-                        do {
-                            try await appDelegate.controller.join(ssid: joinSSID)
-                            joinMessage = "Joined \(joinSSID)."
-                        } catch {
-                            joinMessage = error.localizedDescription
+            if appDelegate.isSandboxProbe {
+                Button("Quit Wi-Fi Failover") { NSApp.terminate(nil) }
+            } else {
+                if let message = appDelegate.locationPermission.menuMessage {
+                    Text(message)
+                } else if let joinSSID = appDelegate.joinSSID, !joinSSID.isEmpty {
+                    Button("Join \(joinSSID)") {
+                        isJoining = true
+                        joinMessage = "Joining \(joinSSID)…"
+                        Task {
+                            defer { isJoining = false }
+                            do {
+                                try await appDelegate.controller.join(ssid: joinSSID)
+                                joinMessage = "Joined \(joinSSID)."
+                            } catch {
+                                joinMessage = error.localizedDescription
+                            }
                         }
                     }
+                    .disabled(isJoining)
+                    if let joinMessage {
+                        Text(joinMessage)
+                    }
                 }
-                .disabled(isJoining)
-                if let joinMessage {
-                    Text(joinMessage)
+                StatusMenuView(model: appDelegate.statusModel) {
+                    NSApp.terminate(nil)
                 }
-            }
-            StatusMenuView(model: appDelegate.statusModel) {
-                NSApp.terminate(nil)
             }
         } label: {
             Label(WiFiFailover.name, systemImage: appDelegate.statusModel.iconName)
@@ -85,6 +90,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
     private(set) var loginError: String?
     private(set) var statusModel = StatusViewModel()
     private var monitoring: Task<Void, Never>?
+    private let sandboxProbe = SandboxProbe(arguments: CommandLine.arguments.dropFirst())
+    private var sandboxProbeStarted = false
+
+    var isSandboxProbe: Bool { sandboxProbe != nil }
 
     var launchAtLogin: Bool {
         loginStatus == .enabled || loginStatus == .requiresApproval
@@ -95,6 +104,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let sandboxProbe {
+            if sandboxProbe.ssid != nil {
+                locationPermission.requestIfNeeded()
+                waitForProbeLocationPermission()
+            } else {
+                runSandboxProbe()
+            }
+            return
+        }
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
         }
@@ -147,13 +165,48 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         restartMonitoring()
     }
 
+    private func waitForProbeLocationPermission() {
+        let status = withObservationTracking {
+            locationPermission.status
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.runSandboxProbe() }
+        }
+        if status == .notDetermined {
+            // Still produce a report if macOS never resolves the permission request.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(60))
+                self?.runSandboxProbe()
+            }
+        } else {
+            runSandboxProbe()
+        }
+    }
+
+    private func runSandboxProbe() {
+        guard let sandboxProbe, !sandboxProbeStarted else { return }
+        sandboxProbeStarted = true
+        Task {
+            let report = await sandboxProbe.report(using: controller)
+            let logger = Logger(subsystem: "com.brianm998.WiFiFailover", category: "sandbox-probe")
+            logger.notice("\(report, privacy: .public)")
+
+            let alert = NSAlert()
+            alert.messageText = "Wi-Fi Failover Sandbox Probe"
+            alert.informativeText = report
+            NSApp.activate()
+            alert.runModal()
+            NSApp.terminate(nil)
+        }
+    }
+
     private func restartMonitoring() {
         let previous = monitoring
         let previousModel = statusModel
         previous?.cancel()
         previousModel.stopAcceptingActions()
         let settings = self.settings
-        guard locationPermission.menuMessage == nil, settings.validationError == nil, joinSSID == nil else {
+        guard !isSandboxProbe, locationPermission.menuMessage == nil,
+              settings.validationError == nil, joinSSID == nil else {
             statusModel = StatusViewModel()
             monitoring = Task {
                 await previous?.value
