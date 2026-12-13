@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import ServiceManagement
 import SwiftUI
 import UserNotifications
 import WiFiFailoverCore
@@ -42,38 +43,22 @@ struct WiFiFailoverApp: App {
         }
 
         Settings {
-            NetworkSettings(configuration: appDelegate.configuration, save: appDelegate.configure)
+            SettingsView(
+                settings: appDelegate.settings,
+                save: appDelegate.saveSettings,
+                canDiscoverNetworks: appDelegate.locationPermission.menuMessage == nil,
+                knownNetworks: { await appDelegate.controller.knownNetworkNames() },
+                scanNetworks: { try await appDelegate.controller.scanNetworkNames() },
+                launchAtLogin: Binding(get: { appDelegate.launchAtLogin }, set: appDelegate.setLaunchAtLogin),
+                loginApprovalRequired: appDelegate.loginStatus == .requiresApproval,
+                loginError: appDelegate.loginError,
+                openLoginItems: { SMAppService.openSystemSettingsLoginItems() }
+            )
+            .onAppear { appDelegate.refreshLoginStatus() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                appDelegate.refreshLoginStatus()
+            }
         }
-    }
-}
-
-private struct NetworkConfiguration: Equatable {
-    var mainSSID: String
-    var hotspotSSID: String
-
-    var isValid: Bool {
-        !mainSSID.isEmpty && !hotspotSSID.isEmpty && mainSSID != hotspotSSID
-    }
-}
-
-private struct NetworkSettings: View {
-    @State private var configuration: NetworkConfiguration
-    let save: (NetworkConfiguration) -> Void
-
-    init(configuration: NetworkConfiguration, save: @escaping (NetworkConfiguration) -> Void) {
-        _configuration = State(initialValue: configuration)
-        self.save = save
-    }
-
-    var body: some View {
-        Form {
-            TextField("Main network", text: $configuration.mainSSID)
-            TextField("Hotspot network", text: $configuration.hotspotSSID)
-            Button("Save") { save(configuration) }
-                .disabled(!configuration.isValid)
-        }
-        .padding()
-        .frame(width: 340)
     }
 }
 
@@ -88,12 +73,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         return arguments[arguments.index(after: option)...].first
     }()
 
-    private(set) var configuration = NetworkConfiguration(
-        mainSSID: UserDefaults.standard.string(forKey: "mainSSID") ?? "",
-        hotspotSSID: UserDefaults.standard.string(forKey: "hotspotSSID") ?? ""
-    )
+    private let settingsStore = SettingsStore()
+    private(set) var settings = SettingsStore().load()
+    private(set) var loginStatus = SMAppService.Status.notRegistered
+    private(set) var loginError: String?
     private(set) var statusModel = StatusViewModel()
     private var monitoring: Task<Void, Never>?
+
+    var launchAtLogin: Bool {
+        loginStatus == .enabled || loginStatus == .requiresApproval
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -107,12 +96,40 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         followLocationPermission()
     }
 
-    func configure(_ configuration: NetworkConfiguration) {
-        guard configuration.isValid, configuration != self.configuration else { return }
-        self.configuration = configuration
-        UserDefaults.standard.set(configuration.mainSSID, forKey: "mainSSID")
-        UserDefaults.standard.set(configuration.hotspotSSID, forKey: "hotspotSSID")
-        restartMonitoring()
+    func saveSettings(_ settings: FailoverSettings) {
+        guard settings != self.settings else { return }
+        let previous = self.settings
+        do {
+            try settingsStore.save(settings)
+        } catch {
+            return
+        }
+        self.settings = settings
+        var engineSettings = settings
+        engineSettings.notifyOnSwitch = previous.notifyOnSwitch
+        if engineSettings != previous {
+            restartMonitoring()
+        }
+    }
+
+    func refreshLoginStatus() {
+        loginStatus = SMAppService.mainApp.status
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        refreshLoginStatus()
+        loginError = nil
+        guard enabled != launchAtLogin else { return }
+        defer { refreshLoginStatus() }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            loginError = error.localizedDescription
+        }
     }
 
     private func followLocationPermission() {
@@ -126,9 +143,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
 
     private func restartMonitoring() {
         let previous = monitoring
+        let previousModel = statusModel
         previous?.cancel()
-        statusModel = StatusViewModel()
-        guard locationPermission.menuMessage == nil, configuration.isValid, joinSSID == nil else { return }
+        previousModel.stopAcceptingActions()
+        let settings = self.settings
+        guard locationPermission.menuMessage == nil, settings.validationError == nil, joinSSID == nil else {
+            statusModel = StatusViewModel()
+            monitoring = Task {
+                await previous?.value
+                await previousModel.waitForManualSwitch()
+            }
+            return
+        }
 
         let probes = [
             HTTPProbe(urls: [URL(string: "https://www.apple.com/library/test/success.html")!]),
@@ -136,19 +162,31 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         ]
         let clock = SystemClock()
         let engine = FailoverEngine(
-            mainSSID: configuration.mainSSID,
-            fallbackSSID: configuration.hotspotSSID,
+            mainSSID: settings.mainSSID,
+            fallbackSSID: settings.fallbackSSID,
             controller: controller,
-            healthMonitor: HealthMonitor(probes: probes),
-            mainLineChecker: MainLineProbe(controller: controller, fallbackSSID: configuration.hotspotSSID, probes: probes),
+            healthMonitor: HealthMonitor(probes: probes, failedRoundsBeforeDown: settings.failuresBeforeFailover),
+            mainLineChecker: MainLineProbe(controller: controller, fallbackSSID: settings.fallbackSSID, probes: probes),
             clock: clock,
-            settings: .init(recoveryCheckInterval: .seconds(60))
+            settings: .init(
+                switchBackAfter: .seconds(settings.stableTimeSeconds),
+                autoSwitchBack: settings.autoSwitchBack,
+                recoveryCheckInterval: .seconds(60)
+            ),
+            pollInterval: .seconds(settings.checkIntervalSeconds)
         )
-        let model = StatusViewModel(engine: engine, clock: clock, notify: Self.notifySwitch)
+        let model = StatusViewModel(engine: engine, clock: clock, notify: { [weak self] ssid in
+            guard self?.settings.notifyOnSwitch == true else { return }
+            Self.notifySwitch(to: ssid)
+        })
 
         monitoring = Task { [weak self] in
             await previous?.value
+            await previousModel.waitForManualSwitch()
             guard !Task.isCancelled else { return }
+            if previousModel.status.automaticSwitchingPaused {
+                await engine.setAutomaticSwitchingPaused(true)
+            }
             let updates = await engine.updates()
             guard !Task.isCancelled else { return }
             self?.statusModel = model

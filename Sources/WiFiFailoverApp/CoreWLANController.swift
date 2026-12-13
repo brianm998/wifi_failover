@@ -16,6 +16,21 @@ actor CoreWLANController: WiFiController {
         CWWiFiClient.shared().interface()?.ssid()
     }
 
+    func knownNetworkNames() -> [String] {
+        guard let interface = CWWiFiClient.shared().interface() else { return [] }
+        let profiles = interface.configuration()?.networkProfiles.array ?? []
+        let savedNames = profiles.compactMap { ($0 as? CWNetworkProfile)?.ssid }
+        return (savedNames + [interface.ssid()].compactMap { $0 }).filter { !$0.isEmpty }
+    }
+
+    func scanNetworkNames() throws -> [String] {
+        try Task.checkCancellation()
+        guard let interface = CWWiFiClient.shared().interface() else {
+            throw JoinError.noInterface
+        }
+        return try interface.scanForNetworks(withSSID: nil).compactMap(\.ssid).filter { !$0.isEmpty }
+    }
+
     func join(ssid: String) async throws {
         try Task.checkCancellation()
         guard let interface = CWWiFiClient.shared().interface() else {
