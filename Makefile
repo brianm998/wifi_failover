@@ -1,4 +1,4 @@
-.PHONY: build test app dmg sandbox-probe project screenshots clean
+.PHONY: build test app dmg sandbox-probe project icon screenshots clean
 
 build:
 	swift build
@@ -18,6 +18,9 @@ sandbox-probe:
 
 project:
 	xcodegen generate
+
+icon:
+	swift scripts/generate_icon.swift Resources/Assets.xcassets/AppIcon.appiconset
 
 screenshots:
 	swift run ScreenshotTool
