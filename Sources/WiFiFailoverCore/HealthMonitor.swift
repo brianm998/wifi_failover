@@ -28,6 +28,14 @@ public actor HealthMonitor {
         self.failedRoundsBeforeDown = failedRoundsBeforeDown
     }
 
+    nonisolated func freshForConnection() -> HealthMonitor {
+        HealthMonitor(
+            probes: probes,
+            minimumHealthySuccesses: minimumHealthySuccesses,
+            failedRoundsBeforeDown: failedRoundsBeforeDown
+        )
+    }
+
     /// Concurrent callers share one round, which counts once toward the threshold.
     public func check() async -> Health {
         if let activeRound {
