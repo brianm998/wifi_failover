@@ -18,8 +18,32 @@ struct FailoverEngineTests {
 
         #expect(await fixture.controller.joins == ["Hotspot"])
         #expect(await iterator.next()?.state == .onMain)
-        #expect(await iterator.next()?.state == .switching)
-        #expect(await iterator.next()?.state == .onFallback)
+        #expect(await iterator.next()?.mainHealth == .degraded)
+        let switching = await iterator.next()
+        #expect(switching?.state == .switching)
+        #expect(switching?.mainHealth == .down)
+        let fallback = await iterator.next()
+        #expect(fallback?.state == .onFallback)
+        #expect(fallback?.currentSSID == "Hotspot")
+        #expect(fallback?.lastSwitch == .init(ssid: "Hotspot", time: .zero))
+    }
+
+    @Test func pausingKeepsMainHealthCurrentAndAllowsManualSwitches() async {
+        let fixture = Fixture(initialSSID: "Main", probeResults: [false, false, false])
+        await fixture.engine.setAutomaticSwitchingPaused(true)
+        for _ in 0..<3 { await fixture.engine.checkOnce() }
+
+        #expect(await fixture.engine.status.mainHealth == .down)
+        #expect(await fixture.controller.joins.isEmpty)
+
+        await fixture.clock.advance(by: .seconds(5))
+        await fixture.engine.switchNow(to: .hotspot)
+        await fixture.engine.checkOnce()
+
+        #expect(await fixture.controller.joins == ["Hotspot"])
+        #expect(await fixture.checker.checkedSSIDs.isEmpty)
+        #expect(await fixture.engine.status.automaticSwitchingPaused)
+        #expect(await fixture.engine.status.lastSwitch == .init(ssid: "Hotspot", time: .seconds(5)))
     }
 
     @Test func switchBackAtTheEndOfTheDefaultHealthyWindow() async {
@@ -52,6 +76,25 @@ struct FailoverEngineTests {
 
         #expect(await fixture.engine.status.state == .onFallback)
         #expect(await fixture.controller.joins.isEmpty)
+    }
+
+    @Test func recoveryChecksCanRunLessOftenThanAssociationPolling() async {
+        let fixture = Fixture(
+            initialSSID: "Hotspot",
+            mainHealth: [.healthy, .healthy],
+            settings: .init(switchBackAfter: .seconds(60), recoveryCheckInterval: .seconds(60))
+        )
+
+        await fixture.engine.checkOnce()
+        await fixture.clock.advance(by: .seconds(59))
+        await fixture.engine.checkOnce()
+        #expect(await fixture.checker.checkedSSIDs == ["Main"])
+        #expect(await fixture.controller.joins.isEmpty)
+
+        await fixture.clock.advance(by: .seconds(1))
+        await fixture.engine.checkOnce()
+        #expect(await fixture.checker.checkedSSIDs == ["Main", "Main"])
+        #expect(await fixture.controller.joins == ["Main"])
     }
 
     @Test func pollingChecksMainAtTheConfiguredInterval() async {
