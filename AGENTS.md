@@ -30,3 +30,11 @@ the main line has been stable for a set time.
 - Not sandboxed, not on the App Store: CoreWLAN association needs that.
 - Keep the deployment target at macOS 15 so the app builds on both Xcode 26
   (macOS 15) and Xcode 27 (macOS 27).
+
+## Filing work for the pipeline
+
+If you file a task that already contains the plan (the files to change, the
+approach and the acceptance criteria), mark it explored so the pipeline skips
+its exploring step: pass `explored: true` to `file_proposal`, or `--explored` to
+`mason task add`, or put `explored: true` in the task's front matter. Only do
+this when the task body really is the plan. Run `mason help filing` for details.
