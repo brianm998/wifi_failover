@@ -1,5 +1,7 @@
 # Wi-Fi Failover
 
+[![CI](https://github.com/brianm998/wifi_failover/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brianm998/wifi_failover/actions/workflows/ci.yml)
+
 A macOS menu bar app that keeps your Mac online when your main internet
 connection is flaky.
 
