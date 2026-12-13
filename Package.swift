@@ -19,5 +19,6 @@ let package = Package(
         .executableTarget(name: "ScreenshotTool", dependencies: ["WiFiFailoverUI", "WiFiFailoverCore"]),
         .testTarget(name: "WiFiFailoverCoreTests", dependencies: ["WiFiFailoverCore"]),
         .testTarget(name: "WiFiFailoverUITests", dependencies: ["WiFiFailoverCore", "WiFiFailoverUI"]),
+        .testTarget(name: "WiFiFailoverAppTests", dependencies: ["WiFiFailoverApp"]),
     ]
 )
