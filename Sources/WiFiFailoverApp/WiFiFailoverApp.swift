@@ -49,7 +49,13 @@ struct WiFiFailoverApp: App {
                 canDiscoverNetworks: appDelegate.locationPermission.menuMessage == nil,
                 knownNetworks: { await appDelegate.controller.knownNetworkNames() },
                 scanNetworks: { try await appDelegate.controller.scanNetworkNames() },
-                launchAtLogin: Binding(get: { appDelegate.launchAtLogin }, set: appDelegate.setLaunchAtLogin),
+                // A closure, not `set: appDelegate.setLaunchAtLogin`: passing the
+                // @MainActor method reference makes Swift 6.2.1 crash in IRGen
+                // (SmallVector overflow) while emitting its @isolated(any) thunk.
+                launchAtLogin: Binding(
+                    get: { appDelegate.launchAtLogin },
+                    set: { appDelegate.setLaunchAtLogin($0) }
+                ),
                 loginApprovalRequired: appDelegate.loginStatus == .requiresApproval,
                 loginError: appDelegate.loginError,
                 openLoginItems: { SMAppService.openSystemSettingsLoginItems() }
