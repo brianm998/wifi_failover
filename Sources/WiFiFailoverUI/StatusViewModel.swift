@@ -20,6 +20,8 @@ public final class StatusViewModel {
     private let clock: any WiFiFailoverCore.Clock
     private let now: () -> Date
     private let notify: (String) -> Void
+    private var acceptsActions = true
+    private var manualSwitch: Task<Void, Never>?
 
     public init(
         engine: (any StatusEngine)? = nil,
@@ -61,8 +63,16 @@ public final class StatusViewModel {
         status.automaticSwitchingPaused ? "Resume automatic switching" : "Pause automatic switching"
     }
 
-    var canSwitch: Bool { engine != nil && status.state != .switching }
-    var canPause: Bool { engine != nil }
+    var canSwitch: Bool { canPause && manualSwitch == nil && status.state != .switching }
+    var canPause: Bool { acceptsActions && engine != nil }
+
+    public func stopAcceptingActions() {
+        acceptsActions = false
+    }
+
+    public func waitForManualSwitch() async {
+        await manualSwitch?.value
+    }
 
     public func observe() async {
         guard let engine else { return }
@@ -88,10 +98,15 @@ public final class StatusViewModel {
     }
 
     func switchNow(to network: FailoverEngine.Network) async {
-        await engine?.switchNow(to: network)
+        guard canSwitch, let engine else { return }
+        let task = Task { await engine.switchNow(to: network) }
+        manualSwitch = task
+        await task.value
+        manualSwitch = nil
     }
 
     func toggleAutomaticSwitching() async {
+        guard canPause else { return }
         await engine?.setAutomaticSwitchingPaused(!status.automaticSwitchingPaused)
     }
 }
