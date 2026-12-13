@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (defaults to Info.plist)
+        type: string
+      build:
+        description: Build number
+        type: string
+        required: true
+      dry_run:
+        description: Build an unsigned DMG without uploading to a release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Check secrets, resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      build: ${{ steps.release.outputs.build }}
+      tag: ${{ steps.release.outputs.tag }}
+      dry_run: ${{ steps.release.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve release inputs
+        id: release
+        shell: bash
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD: ${{ inputs.build }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          plist_version=$(python3 -c 'import plistlib; print(plistlib.load(open("Resources/Info.plist", "rb"))["CFBundleShortVersionString"])')
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ ! "$REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]]; then
+              echo 'Release tags must use v{version}-{build}, for example v0.1.0-1.' >&2
+              exit 1
+            fi
+            version=${BASH_REMATCH[1]}
+            build=${BASH_REMATCH[2]}
+            dry_run=false
+          else
+            version=${INPUT_VERSION:-$plist_version}
+            build=$INPUT_BUILD
+            dry_run=$INPUT_DRY_RUN
+          fi
+
+          if [[ "$version" != "$plist_version" ]]; then
+            printf 'Version %s must match CFBundleShortVersionString (%s) in Resources/Info.plist.\n' "$version" "$plist_version" >&2
+            exit 1
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$build" =~ ^[0-9]+$ ]]; then
+            echo 'Expected a three-part numeric version and a numeric build number.' >&2
+            exit 1
+          fi
+
+          printf 'version=%s\nbuild=%s\ntag=v%s-%s\ndry_run=%s\n' \
+            "$version" "$build" "$version" "$build" "$dry_run" >> "$GITHUB_OUTPUT"
+      - name: Check Apple signing and notarization secrets
+        if: steps.release.outputs.dry_run == 'false'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          missing=()
+          for name in APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD \
+                      APPLE_TEAM_ID APPLE_API_KEY_P8_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER_ID; do
+            if [[ -z "${!name}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            printf 'Missing Apple release secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+
+  dmg:
+    name: macOS DMG
+    needs: [prepare, ci]
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select newest Xcode
+        run: |
+          xcode=$(printf '%s\n' /Applications/Xcode_[0-9]*.app | sort -V | tail -n 1)
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build unsigned DMG
+        if: env.DRY_RUN == 'true'
+        run: scripts/release.sh --dmg
+      - name: Build signed and notarized DMG
+        if: env.DRY_RUN == 'false'
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: scripts/release.sh --dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: dist/WiFiFailover-*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: release-logs
+          path: dist/logs/
+          if-no-files-found: ignore
+
+  upload:
+    name: Upload to draft release
+    needs: [prepare, dmg]
+    if: needs.prepare.outputs.dry_run == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmg
+      - name: Verify draft and upload DMG
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if ! is_draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            printf 'Could not find the release for %s.\n' "$TAG" >&2
+            exit 1
+          fi
+          if [[ "$is_draft" != true ]]; then
+            printf 'Release for %s must be a draft.\n' "$TAG" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "WiFiFailover-$VERSION.dmg" --clobber
