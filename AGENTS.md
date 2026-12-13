@@ -1,0 +1,32 @@
+# Notes for agents working on Wi-Fi Failover
+
+## What this is
+A macOS 15+ menu bar app (SwiftUI `MenuBarExtra`, no Dock icon). It keeps the
+Mac on a preferred Wi-Fi network while that network really reaches the
+internet, falls back to a phone hotspot when it doesn't, and switches back once
+the main line has been stable for a set time.
+
+## Layout
+- `Sources/WiFiFailoverCore`: pure logic (connectivity checks, the switching
+  state machine, settings). It must not touch CoreWLAN, the network or the UI
+  directly. Those go behind protocols (e.g. `WiFiController`,
+  `ConnectivityProbe`, `Clock`) so tests can use fakes.
+- The app target (menu bar UI, settings window, real CoreWLAN / Network
+  framework adapters) is added by the starter tasks.
+- `Tests/`: Swift Testing (`import Testing`) unit tests.
+
+## Commands
+- Build: `make build` (`swift build`)
+- Test: `make test` (`swift test`)
+
+## Rules
+- Tests must never change this Mac's Wi-Fi, reach the network, or show
+  anything on screen. Use fakes for Wi-Fi, probes and time. Render any UI in
+  tests offscreen (`ImageRenderer`). No XCUITest.
+- "Main is down" means the internet is unreachable (several probes fail), not
+  that the Wi-Fi association dropped. Use hysteresis so a flapping line doesn't
+  make the app bounce between networks.
+- Never store Wi-Fi passwords. Rely on the Keychain entries macOS already has.
+- Not sandboxed, not on the App Store: CoreWLAN association needs that.
+- Keep the deployment target at macOS 15 so the app builds on both Xcode 26
+  (macOS 15) and Xcode 27 (macOS 27).
