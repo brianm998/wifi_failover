@@ -16,6 +16,14 @@ stops reaching the internet, it joins the hotspot. When the main line has been
 healthy again for a while (2 minutes by default), it switches back. The menu
 bar icon always shows which network is in use and how it is doing.
 
+## Download
+
+Download `WiFiFailover-<version>.dmg` from [GitHub Releases](https://github.com/brianm998/wifi_failover/releases).
+Open the DMG and drag Wi-Fi Failover into Applications. The Mac App Store link
+will be added here when the listing is live.
+
+For release operators, see the [release runbook](docs/releasing.md).
+
 ## Requirements
 
 - macOS 15 or later
