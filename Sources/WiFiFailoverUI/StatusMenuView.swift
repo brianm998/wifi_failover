@@ -19,6 +19,7 @@ public struct StatusMenuView: View {
         }
         if let failure = model.status.joinFailure {
             Text("Could not join \(failure.ssid).")
+            Text(String(failure.message.prefix(120)))
         }
 
         Divider()
