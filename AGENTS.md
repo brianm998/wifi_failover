@@ -27,9 +27,18 @@ the main line has been stable for a set time.
   that the Wi-Fi association dropped. Use hysteresis so a flapping line doesn't
   make the app bounce between networks.
 - Never store Wi-Fi passwords. Rely on the Keychain entries macOS already has.
-- Not sandboxed, not on the App Store: CoreWLAN association needs that.
+- The Developer ID DMG is unsandboxed. The Mac App Store build configuration
+  uses App Sandbox. See the [sandbox spike](docs/sandbox-spike.md) for the
+  on-device Wi-Fi and Keychain checks required for App Store distribution.
 - Keep the deployment target at macOS 15 so the app builds on both Xcode 26
   (macOS 15) and Xcode 27 (macOS 27).
+
+## Releases
+
+The MASON train `wifi_failover` is defined in `.mason/release.toml` and reads the
+release version from `CFBundleShortVersionString` in `Resources/Info.plist`.
+CI alone sets `CFBundleVersion` from MASON's build number. Keep
+`LSMinimumSystemVersion` two-part (for example, `15.0`).
 
 ## Filing work for the pipeline
 

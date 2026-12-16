@@ -1,6 +1,7 @@
 import CoreWLAN
 import Dispatch
 import Foundation
+import OSLog
 import Security
 import WiFiFailoverCore
 
@@ -24,11 +25,28 @@ actor CoreWLANController: WiFiController {
     }
 
     func scanNetworkNames() throws -> [String] {
+        try scanNetworks().compactMap(\.ssid).filter { !$0.isEmpty }
+    }
+
+    func scanNetworkCount() throws -> Int {
+        try scanNetworks().count
+    }
+
+    private func scanNetworks() throws -> Set<CWNetwork> {
         try Task.checkCancellation()
         guard let interface = CWWiFiClient.shared().interface() else {
             throw JoinError.noInterface
         }
-        return try interface.scanForNetworks(withSSID: nil).compactMap(\.ssid).filter { !$0.isEmpty }
+        return try interface.scanForNetworks(withSSID: nil)
+    }
+
+    func passwordLookupStatuses(for ssid: String) -> (user: OSStatus, system: OSStatus) {
+        let ssidData = Data(ssid.utf8)
+        func lookupStatus(in domain: CWKeychainDomain) -> OSStatus {
+            var password: NSString?
+            return CWKeychainFindWiFiPassword(domain, ssidData, &password)
+        }
+        return (lookupStatus(in: .user), lookupStatus(in: .system))
     }
 
     func join(ssid: String) async throws {
@@ -42,38 +60,32 @@ actor CoreWLANController: WiFiController {
         guard let network = networks.filter({ $0.ssid == ssid }).max(by: {
             $0.rssiValue < $1.rssiValue
         }) else {
+            Self.logger.error("Could not find \(ssid, privacy: .public) in the Wi-Fi scan")
             throw JoinError.networkNotFound(ssid)
         }
         try Task.checkCancellation()
 
-        let password = network.supportsSecurity(.none)
-            ? nil
-            : try savedPassword(for: network.ssidData ?? Data(ssid.utf8), ssid: ssid)
-        try Task.checkCancellation()
-        try interface.associate(to: network, password: password)
+        // Pass no password. macOS joins a network it already knows with the
+        // password it stored itself. Reading that password here instead makes
+        // macOS ask for an administrator password on every attempt, because the
+        // System keychain only lets Apple's Wi-Fi daemon read it.
+        do {
+            try interface.associate(to: network, password: nil)
+            Self.logger.notice("Joined \(ssid, privacy: .public)")
+        } catch {
+            let nsError = error as NSError
+            Self.logger.error(
+                "Could not join \(ssid, privacy: .public): \(nsError.domain, privacy: .public) \(nsError.code) \(nsError.localizedDescription, privacy: .public)"
+            )
+            throw error
+        }
     }
 
-    private func savedPassword(for ssidData: Data, ssid: String) throws -> String {
-        let domains: [CWKeychainDomain] = [.user, .system]
-        var lookupError: OSStatus?
-        for domain in domains {
-            var password: NSString?
-            let status = CWKeychainFindWiFiPassword(domain, ssidData, &password)
-            if status == errSecSuccess, let password { return password as String }
-            if status != errSecSuccess && status != errSecItemNotFound {
-                lookupError = lookupError ?? status
-            }
-        }
-        if let lookupError {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(lookupError))
-        }
-        throw JoinError.noSavedPassword(ssid)
-    }
+    private static let logger = Logger(subsystem: "com.brianm998.WiFiFailover", category: "wifi")
 
     private enum JoinError: LocalizedError {
         case noInterface
         case networkNotFound(String)
-        case noSavedPassword(String)
 
         var errorDescription: String? {
             switch self {
@@ -81,8 +93,6 @@ actor CoreWLANController: WiFiController {
                 "No Wi-Fi interface is available."
             case .networkNotFound(let ssid):
                 "Could not find “\(ssid)” in the Wi-Fi scan."
-            case .noSavedPassword(let ssid):
-                "No saved password for “\(ssid)”. Join it once using the macOS Wi-Fi menu."
             }
         }
     }

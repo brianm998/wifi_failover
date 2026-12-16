@@ -3,6 +3,8 @@
 .swiftpm/
 DerivedData/
 build/
+dist/
+/WiFiFailover.xcodeproj/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 *.xcuserstate

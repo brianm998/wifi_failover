@@ -17,6 +17,7 @@ public struct SettingsView: View {
     private let loginApprovalRequired: Bool
     private let loginError: String?
     private let openLoginItems: () -> Void
+    private let rendersStaticControls: Bool
 
     public init(
         settings: FailoverSettings,
@@ -27,7 +28,8 @@ public struct SettingsView: View {
         launchAtLogin: Binding<Bool>,
         loginApprovalRequired: Bool = false,
         loginError: String? = nil,
-        openLoginItems: @escaping () -> Void = {}
+        openLoginItems: @escaping () -> Void = {},
+        rendersStaticControls: Bool = false
     ) {
         _draft = State(initialValue: settings)
         self.settings = settings
@@ -39,6 +41,7 @@ public struct SettingsView: View {
         self.loginApprovalRequired = loginApprovalRequired
         self.loginError = loginError
         self.openLoginItems = openLoginItems
+        self.rendersStaticControls = rendersStaticControls
     }
 
     public var body: some View {
@@ -118,18 +121,24 @@ public struct SettingsView: View {
 
         return LabeledContent(title) {
             HStack {
-                TextField(title, text: ssid, prompt: Text("Network name"))
-                    .labelsHidden()
-                Picker("Choose \(title)", selection: choice) {
-                    Text("Choose…").tag(nil as String?)
-                    ForEach(names, id: \.self) { name in
-                        Text(name).tag(Optional(name))
+                if rendersStaticControls {
+                    staticField(ssid.wrappedValue, alignment: .leading)
+                    Label("Choose…", systemImage: "chevron.up.chevron.down")
+                        .foregroundStyle(.secondary)
+                } else {
+                    TextField(title, text: ssid, prompt: Text("Network name"))
+                        .labelsHidden()
+                    Picker("Choose \(title)", selection: choice) {
+                        Text("Choose…").tag(nil as String?)
+                        ForEach(names, id: \.self) { name in
+                            Text(name).tag(Optional(name))
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    .disabled(names.isEmpty)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                .disabled(names.isEmpty)
             }
         }
     }
@@ -137,15 +146,34 @@ public struct SettingsView: View {
     private func numberField(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, unit: String) -> some View {
         LabeledContent(title) {
             HStack {
-                TextField(title, value: value, format: .number.grouping(.never))
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 64)
-                Stepper(title, value: value, in: range)
-                    .labelsHidden()
+                if rendersStaticControls {
+                    staticField(String(value.wrappedValue), alignment: .trailing)
+                        .frame(width: 64)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .foregroundStyle(.secondary)
+                } else {
+                    TextField(title, value: value, format: .number.grouping(.never))
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 64)
+                    Stepper(title, value: value, in: range)
+                        .labelsHidden()
+                }
                 Text(unit)
             }
         }
+    }
+
+    // ImageRenderer cannot draw the AppKit-backed text fields, pickers, or steppers.
+    private func staticField(_ value: String, alignment: Alignment) -> some View {
+        Text(value)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .background(.background, in: RoundedRectangle(cornerRadius: 4))
+            .overlay {
+                RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary)
+            }
     }
 
     private func scan() {

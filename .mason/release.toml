@@ -1,0 +1,51 @@
+# Release configuration for Wi-Fi Failover (MASON docs/releases.md, "Release configuration").
+# One train: every build gets a GitHub draft with a notarized DMG. TestFlight is added by a later task.
+schema = 1
+
+[[train]]
+name = "wifi_failover"
+tag = "v{version}-{build}"
+branch_model = "bump-commit"
+provider = "github-actions"
+
+secrets = [
+  { name = "APPLE_API_ISSUER_ID", scope = "repo" },
+  { name = "APPLE_API_KEY_ID", scope = "repo" },
+  { name = "APPLE_API_KEY_P8_BASE64", scope = "repo" },
+  { name = "APPLE_CERTIFICATE_P12_BASE64", scope = "repo" },
+  { name = "APPLE_CERTIFICATE_PASSWORD", scope = "repo" },
+  { name = "APPLE_TEAM_ID", scope = "repo" },
+  { name = "KEYCHAIN_PASSWORD", scope = "repo" },
+]
+
+[train.scope]
+paths = ["**"]
+exclude = [".mason/**", "docs/**", "**/*.md", "Tests/**"]
+
+[train.version]
+scheme = "semver"
+files = [
+  { path = "Resources/Info.plist", pattern = '^\s*<string>(\d+\.\d+\.\d+)</string>' },
+]
+
+[train.build]
+input = "build"
+floor = 0
+
+[train.github]
+workflows = [{ file = "release.yml", required = true }]
+version = "version"
+build = "build"
+dry_run = "dry_run"
+
+[train.assets]
+patterns = ["WiFiFailover-{version}.dmg"]
+
+[train.notes]
+style = "changelog"
+
+[[train.destinations]]
+kind = "github-draft"
+
+[[train.destinations]]
+kind = "notarized"
