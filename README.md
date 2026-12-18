@@ -28,7 +28,7 @@ For release operators, see the [release runbook](docs/releasing.md).
 
 - macOS 15 or later
 - Xcode 26 or later (Swift 6)
-- Join the hotspot once by hand, so its password is in your Keychain
+- Enter the passwords for both networks in Settings (or copy them from macOS)
 - Allow Location Services when asked (macOS requires it to read Wi-Fi names)
 
 ## Build and test
@@ -48,9 +48,8 @@ main network to test its internet connection.
 
 ### Check a real Wi-Fi switch by hand
 
-1. On a Mac with Wi-Fi, join the target hotspot in the macOS Wi-Fi menu to
-   save its password. Reconnect to your main network and keep the hotspot
-   available.
+1. On a Mac with Wi-Fi, open Settings and save the hotspot's password. Keep
+   your main network joined and keep the hotspot available.
 2. Build with `make app`, quit any running copy, and launch the bundle with
    `open "build/Wi-Fi Failover.app" --args --join-ssid "Your Hotspot Name"`.
 3. Deny the first-launch Location Services request and verify that the app menu

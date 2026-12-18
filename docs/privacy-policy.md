@@ -17,8 +17,9 @@ macOS requires Location Services permission to read Wi-Fi network names.
 Wi-Fi Failover uses that permission to identify the connected network and
 help you choose and join networks. It does not request or store your location
 coordinates. The Wi-Fi names in your settings stay on your Mac.
-For protected networks, it uses passwords already saved in the macOS Keychain
-to connect. The app does not save copies of those passwords.
+For protected networks, it connects with passwords you enter in Settings. The app
+keeps them only in its own macOS Keychain items on your Mac, and never in its
+settings, files or logs.
 
 ## Internet connectivity checks
 

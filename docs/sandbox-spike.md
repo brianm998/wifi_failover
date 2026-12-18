@@ -62,8 +62,7 @@ log show --predicate 'subsystem == "com.brianm998.WiFiFailover"' --last 5m
 ## Release decision
 
 - Drop the App Store build if the sandbox blocks the required Wi-Fi operations.
-- If association is viable and saved-password access is the blocker, consider
-  asking for the hotspot password once and keeping it in the App Store build's
-  own Keychain item. This requires the owner to lift the “never store Wi-Fi
-  passwords” rule for that build and verify association with the supplied
-  password.
+- The “never store Wi-Fi passwords” rule has been lifted for both builds. The
+  app keeps its own copy of each network's password in its own Keychain item
+  and passes it when it joins, because macOS does not let the app use the
+  password it saved itself. Verify association with the supplied password.
