@@ -26,7 +26,9 @@ the main line has been stable for a set time.
 - "Main is down" means the internet is unreachable (several probes fail), not
   that the Wi-Fi association dropped. Use hysteresis so a flapping line doesn't
   make the app bounce between networks.
-- Never store Wi-Fi passwords. Rely on the Keychain entries macOS already has.
+- Store Wi-Fi passwords only in the app's own Keychain items (generic password,
+  service `com.brianm998.WiFiFailover.wifi`, account = SSID). Never put them in
+  settings, UserDefaults, files or logs.
 - The Developer ID DMG is unsandboxed. The Mac App Store build configuration
   uses App Sandbox. See the [sandbox spike](docs/sandbox-spike.md) for the
   on-device Wi-Fi and Keychain checks required for App Store distribution.

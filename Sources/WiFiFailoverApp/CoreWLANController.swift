@@ -13,6 +13,12 @@ actor CoreWLANController: WiFiController {
         queue.asUnownedSerialExecutor()
     }
 
+    private let passwordStore: any WiFiPasswordStore
+
+    init(passwordStore: any WiFiPasswordStore) {
+        self.passwordStore = passwordStore
+    }
+
     func currentSSID() async -> String? {
         CWWiFiClient.shared().interface()?.ssid()
     }
@@ -49,6 +55,21 @@ actor CoreWLANController: WiFiController {
         return (lookupStatus(in: .user), lookupStatus(in: .system))
     }
 
+    /// Reads the password macOS saved for a network. This shows an administrator
+    /// prompt, so call it only when the user asks, never from the engine.
+    func copySystemPassword(for ssid: String) throws -> String? {
+        let ssidData = Data(ssid.utf8)
+        var failure: OSStatus?
+        for domain in [CWKeychainDomain.system, .user] {
+            var password: NSString?
+            let status = CWKeychainFindWiFiPassword(domain, ssidData, &password)
+            if status == errSecSuccess, let password { return password as String }
+            if status != errSecItemNotFound { failure = status }
+        }
+        if let failure { throw NSError(domain: NSOSStatusErrorDomain, code: Int(failure)) }
+        return nil
+    }
+
     func join(ssid: String) async throws {
         try Task.checkCancellation()
         guard let interface = CWWiFiClient.shared().interface() else {
@@ -65,12 +86,23 @@ actor CoreWLANController: WiFiController {
         }
         try Task.checkCancellation()
 
-        // Pass no password. macOS joins a network it already knows with the
-        // password it stored itself. Reading that password here instead makes
-        // macOS ask for an administrator password on every attempt, because the
-        // System keychain only lets Apple's Wi-Fi daemon read it.
+        // macOS cannot hand its own saved password to this app (joining without
+        // one fails with -3900), so join with the copy the app keeps itself.
+        // Never read the System keychain here: it shows an administrator prompt.
+        let password: String?
+        if network.supportsSecurity(.none) {
+            password = nil
+        } else {
+            guard let stored = try await passwordStore.password(for: ssid), !stored.isEmpty else {
+                Self.logger.error("No stored password for \(ssid, privacy: .public)")
+                throw JoinError.noStoredPassword(ssid)
+            }
+            password = stored
+        }
+        try Task.checkCancellation()
+
         do {
-            try interface.associate(to: network, password: nil)
+            try interface.associate(to: network, password: password)
             Self.logger.notice("Joined \(ssid, privacy: .public)")
         } catch {
             let nsError = error as NSError
@@ -86,6 +118,7 @@ actor CoreWLANController: WiFiController {
     private enum JoinError: LocalizedError {
         case noInterface
         case networkNotFound(String)
+        case noStoredPassword(String)
 
         var errorDescription: String? {
             switch self {
@@ -93,6 +126,8 @@ actor CoreWLANController: WiFiController {
                 "No Wi-Fi interface is available."
             case .networkNotFound(let ssid):
                 "Could not find “\(ssid)” in the Wi-Fi scan."
+            case .noStoredPassword(let ssid):
+                "Add the password for “\(ssid)” in Settings."
             }
         }
     }

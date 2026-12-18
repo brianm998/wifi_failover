@@ -63,7 +63,16 @@ struct WiFiFailoverApp: App {
                 ),
                 loginApprovalRequired: appDelegate.loginStatus == .requiresApproval,
                 loginError: appDelegate.loginError,
-                openLoginItems: { SMAppService.openSystemSettingsLoginItems() }
+                openLoginItems: { SMAppService.openSystemSettingsLoginItems() },
+                hasPassword: { ssid in
+                    ((try? await appDelegate.passwordStore.password(for: ssid)) ?? nil) != nil
+                },
+                savePassword: { ssid, password in
+                    try await appDelegate.passwordStore.setPassword(password, for: ssid)
+                },
+                copySystemPassword: { ssid in
+                    try await appDelegate.controller.copySystemPassword(for: ssid)
+                }
             )
             .onAppear { appDelegate.refreshLoginStatus() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -77,7 +86,14 @@ struct WiFiFailoverApp: App {
 @Observable
 private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let locationPermission = LocationPermission()
-    let controller = CoreWLANController()
+    let passwordStore = KeychainPasswordStore()
+    let controller: CoreWLANController
+
+    override init() {
+        controller = CoreWLANController(passwordStore: passwordStore)
+        super.init()
+    }
+
     let joinSSID: String? = {
         let arguments = CommandLine.arguments.dropFirst()
         guard let option = arguments.firstIndex(of: "--join-ssid") else { return nil }
